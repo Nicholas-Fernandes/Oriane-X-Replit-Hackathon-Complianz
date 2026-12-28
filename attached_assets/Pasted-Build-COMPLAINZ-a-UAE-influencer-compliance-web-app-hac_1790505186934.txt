@@ -1,0 +1,81 @@
+Build "COMPLAINZ" — a UAE influencer compliance web app (hackathon MVP). It must work END-TO-END in a live demo. Two modes: Brand/Agency and Creator.
+
+## DESIGN (must follow)
+Match the visual style of https://public.com: clean, premium fintech look. White background (#FFFFFF), near-black text (#0A0A0A), muted gray secondary text (#6B7280), light gray borders/cards (#F3F4F6 / #E5E7EB), deep blue primary (#00379A) for buttons and links, a bright green accent (#22C55E) for "safe / good" states, red (#EF4444) for "risk", amber (#F59E0B) for warnings. Large bold sans-serif headlines (Inter, tight letter-spacing), generous whitespace, rounded-2xl cards with subtle shadows, pill-shaped buttons, minimal icons (lucide-react), smooth subtle transitions. Treat these hex values as starting tokens; adjust to match public.com more closely if needed. Put all tokens in tailwind.config / CSS variables. Fully mobile-responsive.
+
+Wordmark: "COMPLAINZ" in all caps, bold Inter, tight letter-spacing. Only the letters "AI" (COMPL·AI·NZ) use the primary blue (#00379A); the rest is near-black (#0A0A0A). Build it as a reusable <Logo /> component (spans, not an image) and use it in the navbar, the landing hero, contract PDFs, and email headers. Favicon: "AI" in white on a blue (#00379A) rounded square.
+
+## STACK
+Next.js 14 (App Router) + TypeScript + Tailwind + shadcn/ui, Recharts (gauges/charts), zustand (flow state), Anthropic Claude API (model name from env ANTHROPIC_MODEL), pdf-parse (read PDFs), @react-pdf/renderer (generate contract PDF), Resend (email), SQLite via Drizzle (simple, zero setup).
+Secrets: ORIANE_API_KEY, ORIANE_BASE_URL, ORIANE_MOCK (true/false), ANTHROPIC_API_KEY, ANTHROPIC_MODEL, RESEND_API_KEY, RESEND_FROM.
+
+## ORIANE API
+- API reference: https://connect.oriane.xyz/rest/docs#description/introduction — read it to implement auth and endpoints. If the docs cannot be loaded, implement against the interface below and I will fill in the endpoints.
+- All calls go through /lib/oriane.ts exposing:
+  getCreatorVideos(handle, platform) → Video[] (last ~3 months)
+- Normalized Video type: id, platform, videoUrl, thumbnailUrl?, publishDate, caption, views, likes, comments, saves, erPerViews, erPerFollowers (decimals; ×100 for %), accountUsername, followerCount, verified, coAuthors[], mentions[], transcript? (Pro, optional).
+- ORIANE_MOCK=true → return realistic seeded data so the full app works without a key. Seed 2 creators: "@sara.glow" (low risk, strong brand results) and "@dxb.wildcard" (high risk: undisclosed ads, alcohol/vaping content, weak brand results).
+- Surface data limits in UI: last ~3 months only, Instagram + TikTok, accounts ≥5K followers. Empty states: "Creator not indexed by Oriane" and "Not enough recent videos (need at least 3)".
+- Oriane free tools are NOT APIs — only link to them.
+
+## LANDING
+Top: <Logo /> wordmark in the navbar.
+Hero headline: "Know if a creator is brand-safe before you spend a dirham."
+Problem statement (one line, directly above the mode picker, muted gray, medium size):
+"Since February 2026, every paid post in the UAE needs an Advertiser Permit, yet most brands still sign creators without checking risk, compliance, or fair pay."
+Mode picker: two large cards, "I'm a Brand / Agency" and "I'm a Creator". A small "Demo mode" badge when ORIANE_MOCK=true.
+
+All flows use a top stepper with working Back/Next buttons; state is kept in zustand so Back never loses input.
+
+## BRAND / AGENCY FLOW (5 steps)
+Step 1 — "Do you already have a creator in mind?"
+- Yes → Step 2.
+- No → card: "Find creators that match your brand" button opening https://www.oriane.xyz/free-tools/influencer-finder in a new tab, then "I have a handle now" → Step 2.
+
+Step 2 — Creator: handle, platform (Instagram/TikTok), your brand name, competitor brands (tag input, optional). Next → fetch Oriane data (loading skeleton).
+
+Step 3 — Vetting report
+A) "Risk Score for Payout" 1–5 (1 = brand-friendly, 5 = high risk). Semicircle gauge green→amber→red with the big number in the center. Directly below: a 2-line explanation of the scale. Expandable factor breakdown, each with evidence links to videos:
+ - Undisclosed sponsorships (brand mentions/co-authors without #ad, #sponsored, "paid partnership")
+ - UAE-restricted content (alcohol, tobacco/vaping, narcotics, gambling, disrespect of religion or UAE values, political content)
+ - Offensive language
+ - Competitor conflicts (competitor brands in recent content)
+ - Engagement authenticity (erPerFollowers very low vs followers; erratic view spikes)
+ Claude classifies each video's caption + transcript into flags (strict JSON, zod-validated). Each factor → 0–1, weighted sum (weights in /config/scoring.ts) → mapped to 1–5.
+B) "Past brand collaborations (detected, last 90 days)": sponsored videos found via mentions, coAuthors, #ad tags, spoken brand names. Per brand: link, date, views, ER per views, ER per followers, and a Tier badge A/B/C/D/F.
+ Tier = that video's erPerViews ÷ creator's median erPerViews on non-sponsored videos: ≥1.2 A, 1.0–1.2 B, 0.8–1.0 C, 0.6–0.8 D, <0.6 F. Show a small legend.
+C) Stats row: followers, median views, median ER (last 3–10 videos).
+Buttons: Back | "Accept Creator for Campaign".
+
+Step 4 — Campaign setup + fee
+- Multi-select platforms; per platform: deliverable type (Reel / Post / Story / TikTok video) and quantity.
+- Start and end dates, usage-rights duration (30/90/180 days), exclusivity (none/30/60 days), brand requirements (key messages, do's and don'ts).
+- Suggested fair fee range in AED from /config/rates.ts (editable): Nano 1K–10K: 300–1,500; Micro 10K–100K: 1,500–8,000; Mid/Macro 100K–500K+: 5,000–45,000; Mega 1M+: 35,000–200,000. Adjust by engagement multiplier = creator median erPerViews ÷ tier benchmark, clamped 0.7–1.3, then × number of deliverables. Show the math transparently. Brand enters the final offered fee.
+
+Step 5 — Compliance + contract
+- Creator details: legal name, email, residency (UAE resident / visitor), trade license no., UAE Media Council Advertiser Permit no. + expiry. Visitor → note: "Visiting creators need a visitor permit via an accredited UAE agency."
+- Brand details: company legal name, trade license no., advertiser permit no., email.
+- Attestation checkboxes. Label as "Verified by attestation" (never claim automatic permit verification).
+- "Generate Contract" → fill the template /templates/uae-influencer-agreement.ts: parties, deliverables per platform, timeline, fee + payment terms (net 30), usage rights, exclusivity, content approval (max 2 revision rounds), mandatory disclosure clause (#ad / #sponsored / platform paid-partnership label), permit-validity warranty for the whole term with a termination right if a permit lapses, content-standards and banned-categories clause (UAE Media Law, Federal Decree-Law No. 55 of 2023), truthful-claims clause (Consumer Protection, Federal Law No. 15 of 2020 as amended), governing law UAE, signature blocks. COMPLAINZ wordmark in the PDF header. Claude may only polish the brand-requirements section; all legal clauses come from the template.
+- Preview the contract in-app → "Send for signature" creates /sign/[id]. The creator signs by typing their full name + checkbox. Store timestamp, IP, and SHA-256 hash of the PDF. Then email the signed PDF to both parties via Resend (COMPLAINZ wordmark in the email header). If RESEND_API_KEY is missing, show an in-app "Email preview" modal instead so the demo still completes.
+
+## CREATOR FLOW (3 steps)
+Step 1 — Account: handle, platform, residency, advertiser permit no. (optional), email.
+Step 2 — Contract: upload a PDF or paste text. Claude extracts fee, deliverables, platforms, usage rights, exclusivity, and payment terms into an editable form the creator confirms. Include a "Use sample contract" button that loads a deliberately unfair sample for the demo.
+Step 3 — Analysis
+A) Compliance checklist: each item marked Pass / Warning / Missing / Risk, with the quoted contract text, a plain-English explanation, and a suggested clause fix. Items: disclosure clause, permit requirement, banned categories, truthful claims, cultural standards. Also flag creator-unfriendly terms: perpetual or unlimited usage rights, long exclusivity, payment later than 60 days, termination without pay, unlimited revisions, the creator liable for the brand's own claims.
+ Each recommendation has Accept / Reject buttons. Accepted items compile into a "Requested changes" summary that can be copied or downloaded as PDF.
+B) Fair Compensation grade A–F: fetch the creator's last 3–10 videos from Oriane and compute the fair range (same rates config + engagement multiplier + deliverables). Offered fee ÷ fair midpoint: ≥1.0 A, 0.85–1.0 B, 0.7–0.85 C, 0.55–0.7 D, <0.55 F. Large letter badge + the numbers used + a 2–3 sentence reason.
+C) Verdict card: Sign / Negotiate / Reject. F on pay or any "Risk" compliance item → "Our recommendation: reject or renegotiate this campaign."
+
+## ENGINEERING
+- All scoring as pure functions in /lib/scoring.ts with unit tests (vitest).
+- Claude prompts in /prompts; all output JSON validated with zod; retry once on invalid JSON.
+- Cache Oriane responses for 24h in SQLite.
+- Tables: creators, reports, campaigns, contracts (draft/sent/signed, hash), reviews, recommendations.
+- Loading skeletons, error toasts, accessible forms.
+- Footer on every result and PDF: "Compliance checklist, not legal advice. Have contracts reviewed by a UAE lawyer."
+- README with setup steps and a 2-minute COMPLAINZ demo script: brand vets @dxb.wildcard (high risk) → switches to @sara.glow → accepts → generates contract → signs → email; then creator uploads the sample unfair contract → sees grades and verdict.
+
+
+Two reminders from before still apply. Resend's test sender only delivers to your own verified address, so for the demo either verify a domain or rely on the email-preview fallback. And if Replit can't load the Oriane docs, paste the endpoint and auth sections into chat and ask it to implement /lib/oriane.ts with them.

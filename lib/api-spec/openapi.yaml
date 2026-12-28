@@ -1,0 +1,292 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /oriane/lookup:
+    post:
+      operationId: lookupOriane
+      tags: [oriane]
+      summary: Look up a creator through Oriane
+      description: Searches an indexed social profile and its recent content through the Oriane API.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrianeLookupInput"
+      responses:
+        "200":
+          description: Normalized Oriane creator data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrianeLookupResult"
+        "400":
+          description: Invalid lookup
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "502":
+          description: Oriane request failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /contracts/analyze:
+    post:
+      operationId: analyzeContract
+      tags: [contracts]
+      summary: Analyze an uploaded PDF contract
+      description: Extracts text from a PDF in memory and suggests specific creator-friendly clause replacements. The PDF is not retained.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ContractUpload"
+      responses:
+        "200":
+          description: Contract analysis and source text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractAnalysis"
+        "400":
+          description: Invalid or unreadable PDF
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Review capacity reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "502":
+          description: AI analysis failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+components:
+  schemas:
+    ContractUpload:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+      required: [file]
+    ContractFinding:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        severity: { type: string, enum: [high, medium, low] }
+        quote: { type: string }
+        explanation: { type: string }
+        replacement: { type: string }
+      required: [id, title, severity, quote, explanation, replacement]
+    ContractAnalysis:
+      type: object
+      properties:
+        fileName: { type: string }
+        originalText: { type: string }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractFinding"
+      required: [fileName, originalText, summary, findings]
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+    OrianeLookupInput:
+      type: object
+      properties:
+        handle:
+          type: string
+          minLength: 1
+        platform:
+          type: string
+          enum: [instagram, tiktok]
+      required:
+        - handle
+        - platform
+    OrianeProfile:
+      type: object
+      properties:
+        id:
+          type: string
+        handle:
+          type: string
+        displayName:
+          type: string
+        platform:
+          type: string
+        platformId:
+          type: ["string", "null"]
+        profilePictureUrl:
+          type: ["string", "null"]
+        publicEmail:
+          type: ["string", "null"]
+        followersCount:
+          type: number
+        followingCount:
+          type: number
+        postsCount:
+          type: number
+        isVerified:
+          type: boolean
+        bio:
+          type: ["string", "null"]
+      required:
+        - id
+        - handle
+        - displayName
+        - platform
+        - platformId
+        - profilePictureUrl
+        - publicEmail
+        - followersCount
+        - followingCount
+        - postsCount
+        - isVerified
+        - bio
+    OrianeVideo:
+      type: object
+      properties:
+        id:
+          type: string
+        platform:
+          type: string
+        videoUrl:
+          type: ["string", "null"]
+        thumbnailUrl:
+          type: ["string", "null"]
+        publishDate:
+          type: string
+        caption:
+          type: ["string", "null"]
+        views:
+          type: number
+        likes:
+          type: number
+        comments:
+          type: number
+        saves:
+          type: number
+        erPerViews:
+          type: number
+        erPerFollowers:
+          type: number
+        accountUsername:
+          type: string
+        followerCount:
+          type: number
+        verified:
+          type: boolean
+        coAuthors:
+          type: array
+          items:
+            type: string
+        mentions:
+          type: array
+          items:
+            type: string
+        transcript:
+          type: ["string", "null"]
+      required:
+        - id
+        - platform
+        - videoUrl
+        - thumbnailUrl
+        - publishDate
+        - caption
+        - views
+        - likes
+        - comments
+        - saves
+        - erPerViews
+        - erPerFollowers
+        - accountUsername
+        - followerCount
+        - verified
+        - coAuthors
+        - mentions
+        - transcript
+    OrianeDataLimits:
+      type: object
+      properties:
+        lookback:
+          type: string
+        platforms:
+          type: array
+          items:
+            type: string
+        minimumFollowers:
+          type: number
+      required:
+        - lookback
+        - platforms
+        - minimumFollowers
+    OrianeLookupResult:
+      type: object
+      properties:
+        source:
+          type: string
+          enum: [oriane]
+        live:
+          type: boolean
+        profile:
+          anyOf:
+            - $ref: "#/components/schemas/OrianeProfile"
+            - type: "null"
+        videos:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrianeVideo"
+        dataLimits:
+          $ref: "#/components/schemas/OrianeDataLimits"
+      required:
+        - source
+        - live
+        - profile
+        - videos
+        - dataLimits
+
