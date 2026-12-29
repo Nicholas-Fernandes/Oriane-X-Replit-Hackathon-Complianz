@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "COMPLAINZ"
+description = "A UAE influencer compliance workspace for brands, agencies, and creators to vet risk, structure fair campaigns, and review contract terms before signing."
+version = "1.0.0"
+id = "artifacts/complainz"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18752
+
+[services.development]
+run = "pnpm --filter @workspace/complainz run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/complainz", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/complainz/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18752"
+BASE_PATH = "/"
